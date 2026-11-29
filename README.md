@@ -59,8 +59,10 @@ starting_id: 35460 # 1.1 holds families 1-35459
 ```
 
 ```bash
-nextflow run mgnifams -c conf/slurm.config --input samplesheet_2.0.csv -params-file params_2.0.yml --outdir /path/to/output_2.0 -profile slurm,singularity -resume
+nextflow run mgnifams -c conf/slurm.config --input samplesheet_2.0.csv -params-file params_2.0.yml --outdir /path/to/output_2.0 -profile slurm,singularity,gpu -resume
 ```
+
+Give `--outdir` on the command line: set only in a `-c` config profile, it is still unset when the execution reports are named, so they land in `<launch dir>/null/pipeline_info/`. Without the `gpu` profile, ESMFold finds no GPU and the run stops at structure prediction.
 
 ### Test runs
 
