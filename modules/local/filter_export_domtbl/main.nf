@@ -33,7 +33,7 @@ process FILTER_EXPORT_DOMTBL {
 
     (
         echo "${header}"
-        grep -v '^#' ${domtbl_name} | \\
+        { grep -v '^#' ${domtbl_name} || [ \$? -eq 1 ]; } | \\
             awk -v thr=${query_hmm_length_threshold} -v maxe="${max_evalue}" -v pfam=${prefix == "pfam" ? 1 : 0} '{
                 qlen=\$6; env_from=\$20; env_to=\$21;
                 env_len=env_to - env_from + 1;
