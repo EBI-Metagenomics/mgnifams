@@ -237,7 +237,7 @@
                 "update_families/updated_discarded.csv"
             ],
             [
-                "composition.csv:md5,4a9cd015f63e4c0442ce57b30be74361",
+                "composition.csv:md5,aceb6dc03eb2e59845d93b6be4f16a1b",
                 "1.horiz:md5,223a0fb987c26c0da5b5b8a06c97a69f",
                 "2.horiz:md5,291a30fb26f35d4a8a621cd8ad738782",
                 "3.horiz:md5,1d4c482e174d2d6b39c654113bf0d2d3",
@@ -277,9 +277,8 @@
                 "multiqc_citations.txt:md5,4c806e63a283ec1b7e78cdae3a923d4f",
                 "multiqc_seqkit_stats_summary.txt:md5,6b2b1cd54fbd941f39d70ed148dd0dfb",
                 "mgnifams_update_test.tsv:md5,9d89f4960f83efbc6c8c5101443abe2b",
-                "samplesheet.csv:md5,b240a508832f2bdf0f2d0e0bdd7f1c8d",
                 "cuda_failed_reps.fasta:md5,d41d8cd98f00b204e9800998ecf8427e",
-                "mgnifam_funfams.csv:md5,58b64fab3a619fce89430194266f1c85",
+                "mgnifam_funfams.csv:md5,3148e515f0fb696b95d57a9c1494a4d6",
                 "mgnifam_pfams.csv:md5,c707782d1bb479a4e551598f74ad75b1",
                 "family_ids.1_trimmed.fasta:md5,4fab858760dbd108cd4f26394d81a989",
                 "family_ids.2_trimmed.fasta:md5,213f20b86b089a832d6e182851aa6713"
@@ -288,10 +287,10 @@
             "/annotation: 23",
             "/table_data: 4"
         ],
-        "timestamp": "2026-11-20T17:22:45.969456366",
+        "timestamp": "2026-11-29T15:57:11.415605287",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.3"
+            "nextflow": "26.10.7"
         }
     }
 }
