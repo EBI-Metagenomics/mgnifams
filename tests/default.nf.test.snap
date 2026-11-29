@@ -370,7 +370,7 @@
                 "trim/family_ids.2_trimmed.fasta"
             ],
             [
-                "composition.csv:md5,ac62e80a7790a2c500e28cd8ca1d1e62",
+                "composition.csv:md5,3ea5a7fb86671d4eb81ca785e1caea54",
                 "1.horiz:md5,44a24c8232d18ee007097123dbf40e7c",
                 "2.horiz:md5,aa27b6a486b34a513ac0a5d8ae9cb5b5",
                 "3.horiz:md5,9770a4b25e6077d733545ddbeced4b61",
@@ -485,8 +485,8 @@
                 "plp2024_clustering_distribution_mqc.csv:md5,2ded4d7e5ab30b9392e8ab83f23b711e",
                 "plp2024_unique_reps.txt:md5,94ee08b0af6c53848add6d93f1d7477a",
                 "cuda_failed_reps.fasta:md5,d41d8cd98f00b204e9800998ecf8427e",
-                "mgnifam_funfams.csv:md5,5c2cb347511be14a10afaed0d83c1c22",
-                "mgnifam_model_pfams.csv:md5,ee8058acd53ee36ffe868618590aaf8c",
+                "mgnifam_funfams.csv:md5,cf7acf1f714051022968667bd223f44a",
+                "mgnifam_model_pfams.csv:md5,27e2ead080a9017bdd9d74d6d9734a81",
                 "mgnifam_pfams.csv:md5,ddccbe7d040cc9aeccacdb5ae596619d",
                 "family_ids.1_trimmed.fasta:md5,f4aad3e0113f19ff8b50067551909faa",
                 "family_ids.2_trimmed.fasta:md5,9f2f80ff3d8796733465cd18754033b0"
@@ -497,10 +497,10 @@
             "/annotation: 32",
             "/table_data: 5"
         ],
-        "timestamp": "2026-11-20T17:00:11.24925705",
+        "timestamp": "2026-11-29T16:08:41.363571345",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.3"
+            "nextflow": "26.10.7"
         }
     }
 }
