@@ -83,7 +83,7 @@ def process_directories(input_dirs, output_dir, csv_out):
 
     # Iterate over all files in the input directories (one per S4Pred chunk)
     for input_dir in input_dirs:
-        for filename in os.listdir(input_dir):
+        for filename in sorted(os.listdir(input_dir)):  # listdir order depends on the filesystem
             input_file = os.path.join(input_dir, filename)
 
             # Only process files (skip directories)
