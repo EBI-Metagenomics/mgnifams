@@ -67,7 +67,7 @@ workflow PREDICT_STRUCTURES {
     RUN_ESMFOLD_CPU( ch_fasta_long, PREPARE_ESMFOLD_DBS.out, num_recycles_esmfold )
     ch_versions = ch_versions.mix( RUN_ESMFOLD_CPU.out.versions )
 
-    EXTRACT_ESMFOLD_SCORES( RUN_ESMFOLD.out.scores.concat(RUN_ESMFOLD_CPU.out.scores) )
+    EXTRACT_ESMFOLD_SCORES( RUN_ESMFOLD.out.scores.mix(RUN_ESMFOLD_CPU.out.scores) )
     ch_versions = ch_versions.mix( EXTRACT_ESMFOLD_SCORES.out.versions )
 
     ch_scores = EXTRACT_ESMFOLD_SCORES.out.csv
@@ -81,10 +81,10 @@ workflow PREDICT_STRUCTURES {
             [ [id: "scores"], file ]
         }
 
-    PARSE_CIF( RUN_ESMFOLD.out.pdb.concat(RUN_ESMFOLD_CPU.out.pdb) )
+    PARSE_CIF( RUN_ESMFOLD.out.pdb.mix(RUN_ESMFOLD_CPU.out.pdb) )
     ch_versions = ch_versions.mix( PARSE_CIF.out.versions )
 
-    ch_pdb = RUN_ESMFOLD.out.pdb.concat(RUN_ESMFOLD_CPU.out.pdb)
+    ch_pdb = RUN_ESMFOLD.out.pdb.mix(RUN_ESMFOLD_CPU.out.pdb)
         .map { _meta, file_path ->
             file_path }
         .collect()

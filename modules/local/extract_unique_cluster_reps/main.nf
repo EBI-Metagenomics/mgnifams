@@ -21,7 +21,7 @@ process EXTRACT_UNIQUE_CLUSTER_REPS {
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    awk -F'\t' '{count[\$1]++} END {for (key in count) if (count[key] >= ${minimum_members}) print key}' ${clusters} > ${prefix}_unique_reps.txt
+    awk -F'\t' '{count[\$1]++} END {for (key in count) if (count[key] >= ${minimum_members}) print key}' ${clusters} | LC_ALL=C sort > ${prefix}_unique_reps.txt # sorted: chunks hold the same reps every run
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
@@ -32,7 +32,7 @@ process EXTRACT_UNIQUE_CLUSTER_REPS {
     stub:
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    touch ${prefix}_unique_reps.txt
+    echo 1 > ${prefix}_unique_reps.txt # one representative, so the -stub-run reaches family generation
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

@@ -31,7 +31,8 @@ process CALCULATE_CLUSTER_DISTRIBUTION {
     Id,Cluster Size,Number of Clusters
     EOF
 
-    awk '{count[\$1]++} END {for (c in count) size[count[c]]++} END {for (s in size) print s "," s "," size[s]}' ${clusters} | sort -n --parallel=${task.cpus} >> ${prefix}_clustering_distribution_mqc.csv
+    # streams: MMseqs2 TSV rows are grouped by representative, so uniq -c gives each cluster's size
+    cut -f1 ${clusters} | uniq -c | awk '{size[\$1]++} END {for (s in size) print s "," s "," size[s]}' | sort -n --parallel=${task.cpus} >> ${prefix}_clustering_distribution_mqc.csv
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

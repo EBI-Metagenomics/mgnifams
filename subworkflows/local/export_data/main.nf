@@ -10,7 +10,6 @@ workflow EXPORT_DATA {
     predicted_scores
     composition
     tm_composition
-    seed_sizes // [ meta, seed_sizes.csv ] or [ meta, [] ]
     pfam_domains
     funfam_domains
     query_hmm_length_threshold
@@ -21,7 +20,7 @@ workflow EXPORT_DATA {
     main:
     ch_versions = channel.empty()
 
-    EXPORT_MGNIFAMS( family_metadata, predicted_scores, composition, tm_composition, seed_sizes )
+    EXPORT_MGNIFAMS( family_metadata, predicted_scores, composition, tm_composition )
     ch_versions = ch_versions.mix( EXPORT_MGNIFAMS.out.versions )
 
     FILTER_EXPORT_PFAMS( pfam_domains, query_hmm_length_threshold )
@@ -30,14 +29,14 @@ workflow EXPORT_DATA {
     FILTER_EXPORT_FUNFAMS( funfam_domains, query_hmm_length_threshold )
     ch_versions = ch_versions.mix( FILTER_EXPORT_FUNFAMS.out.versions )
 
-    EXPORT_MODEL_PFAMS( pfam_model_hits )
+    EXPORT_MODEL_PFAMS( pfam_model_hits, query_hmm_length_threshold )
     ch_versions = ch_versions.mix( EXPORT_MODEL_PFAMS.out.versions )
 
     EXPORT_MODEL_PFAMS.out.csv
         .map { _meta, file ->
             file
         }
-        .collectFile(name: "mgnifam_model_pfams.csv", storeDir: outdir + "/table_data/", keepHeader: true)
+        .collectFile(name: "mgnifam_model_pfams.csv", storeDir: outdir + "/table_data/", keepHeader: true, sort: { csv -> csv.name }) // default order hashes path and mtime, so it changes every run
         .map { file ->
             [ [id: "mgnifam_pfams"], file ]
         }

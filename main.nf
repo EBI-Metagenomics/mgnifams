@@ -49,20 +49,17 @@ workflow EBIMETAGENOMICS_MGNIFAMS {
     //
     if (params.mode == 'run_mgnifams_pipeline') {
         MGNIFAMS(
-            samplesheet, params.fasta_input_mode, params.compress_mode, \
-            params.input_csv_chunk_size, params.min_sequence_length, params.outdir, \
-            params.minimum_members, params.clusters_chunk_size, params.mgnifams_discard_min_rep_length, \
-            params.mgnifams_discard_max_rep_length, params.mgnifams_discard_min_starting_membership, \
-            params.mgnifams_max_seq_identity, params.mgnifams_max_seed_seqs, params.mgnifams_max_gap_occupancy, \
-            params.mgnifams_recruit_evalue_cutoff, params.mgnifams_recruit_hit_length_percentage, \
-            params.redundant_length_threshold, params.redundant_score_threshold, \
-            params.similarity_score_threshold, params.starting_id, \
+            samplesheet, params.parquet_chunks, params.min_sequence_length, params.outdir, \
+            params.minimum_members, params.clusters_chunk_size, \
+            params.redundant_score_threshold, params.redundant_residue_threshold, params.starting_id, \
             params.pdb_chunk_size, params.esmfold_db, params.esmfold_params_path, \
             params.esmfold_3B_v1, params.esm2_t36_3B_UR50D, params.esm2_t36_3B_UR50D_contact_regression, \
             params.num_recycles_esmfold, params.pdb_chunk_size_long, \
             params.skip_deeptmhmm, params.deeptmhmm_path, params.pfam_path, params.funfams_path, params.s4pred_chunk_size, \
             params.hh_mode, params.hhdb_path, foldseek_pdb_db, foldseek_alphafold_db, params.query_hmm_length_threshold, \
-            params.multiqc_config, params.multiqc_logo, params.multiqc_methods_description
+            params.multiqc_config, params.multiqc_logo, params.multiqc_methods_description, \
+            params.mgnifams_release, params.mgnify_proteins_release, \
+            params.family_query_chunks, params.query_result_chunks
         )
         ch_multiqc = MGNIFAMS.out.multiqc_report
     }
@@ -170,7 +167,6 @@ workflow {
         params.plaintext_email,
         params.outdir,
         params.monochrome_logs,
-        params.hook_url,
         EBIMETAGENOMICS_MGNIFAMS.out
     )
 }

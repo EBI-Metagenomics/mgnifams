@@ -3,6 +3,70 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v4.0.0 - [2026/11/30]
+
+### `Breaking`
+
+- [#82](https://github.com/EBI-Metagenomics/mgnifams/pull/82) - Default mode (`run_mgnifams_pipeline`) takes exactly one samplesheet row, as the other modes: the domain and biome lookups use that row's parquets.
+- [#76](https://github.com/EBI-Metagenomics/mgnifams/pull/76) - Default mode (`run_mgnifams_pipeline`) input: the samplesheet takes either a sliced protein FASTA (`protein_input`, `.fa`/`.fasta`/`.faa`, optionally `.gz`) or the MGnify proteins sequences parquet (`mgnify_proteins_sequences`, Pfam slicing by `EXTRACT_UNANNOTATED_PARQUET_SLICES`, as `update_mgnifams`), and `mgnify_proteins_clusters` and `mgnify_proteins_pfam` on every row. The `sequence_explorer_protein` CSV input is removed with `BZ2_UNCOMPRESS`, `EXTRACT_UNANNOTATED_FASTA`, `EXTRACT_UNANNOTATED_SLICES`, `bin/extract_unannotated_slices.py` and the params `--fasta_input_mode`, `--compress_mode` and `--input_csv_chunk_size`.
+- [#78](https://github.com/EBI-Metagenomics/mgnifams/pull/78) - Default-mode family generation runs on nf-core `mgnifam/generatefamilies` (mgnifam 4.1.0, [#68](https://github.com/EBI-Metagenomics/mgnifams/issues/68)) with the input FASTA's `HMMER_ESLSFETCHINDEX` index, in place of `GENERATE_FAMILIES` (`bin/generate_families.py`); the eight `--mgnifams_*` generation params reach it unchanged. `generate_families/families/family_metadata.csv` gets mgnifam's header, the one `update_mgnifams` already writes: `family_id,converged,seed_msa_size,full_msa_size,rep_protein,rep_region,rep_length,consensus_length,rep_sequence,consensus_sequence`. Pooling reads mgnifam's per-chunk names and gzip artifacts and publishes the pooled HMMs, MSAs and representatives decompressed, under the same names as before.
+- [#79](https://github.com/EBI-Metagenomics/mgnifams/pull/79) - `--hook_url` (Slack / Teams run notifications) is removed, with `assets/adaptivecard.json` and `assets/slackreport.json`: the updated nf-core `utils_nfcore_pipeline` no longer ships `imNotification`.
+- [#80](https://github.com/EBI-Metagenomics/mgnifams/pull/80) - Redundancy from mgnifam `compute_clans` ([#73](https://github.com/EBI-Metagenomics/mgnifams/issues/73)): a pair of generated families is redundant when both its protein-accession Jaccard (`--redundant_score_threshold`, 0.95) and its residue Jaccard (new `--redundant_residue_threshold`, 0.95) reach their thresholds; families are visited from largest to smallest (`full_msa_size`; equal sizes: the name that sorts first is kept), and each kept family drops its redundant neighbours (`SELECT_NONREDUNDANT_FAMILIES`, `bin/select_nonredundant_families.py`). Replaces the representative hmmsearch, the same-representative rule and `IDENTIFY_REDUNDANT_FAMS`. `--redundant_length_threshold` and `--similarity_score_threshold` are removed, with the `similarity_mqc.csv` output and its MultiQC section.
+
+| Old parameter                  | New parameter                   |
+| ------------------------------ | ------------------------------- |
+| `--fasta_input_mode`           |                                 |
+| `--compress_mode`              |                                 |
+| `--input_csv_chunk_size`       |                                 |
+| `--redundant_length_threshold` |                                 |
+| `--similarity_score_threshold` |                                 |
+| `--hook_url`                   |                                 |
+|                                | `--redundant_residue_threshold` |
+
+### `Added`
+
+- Runs now write the execution trace, timeline, report and DAG to `pipeline_info/` (`execution_trace_<timestamp>.txt` etc.): the nf-core template's `trace`, `timeline`, `report` and `dag` blocks were missing from `nextflow.config`, so runs recorded no per-task times. Task hashes do not change; `-resume` keeps the cache.
+- [#84](https://github.com/EBI-Metagenomics/mgnifams/pull/84) - `generate_families/multi_hits.tsv`: per family, its full-MSA regions, full-length regions, single full / partial proteins, and proteins with several regions classified as split, tandem, mixed or partial repeat, with copy counts (`CLASSIFY_MULTI_HITS`, `bin/classify_multi_hits.py`, `--query_result_chunks` families per task).
+- [#82](https://github.com/EBI-Metagenomics/mgnifams/pull/82) - Default mode computes the members' domain architectures and biomes from the samplesheet's Pfam and clusters parquets, as `update_mgnifams` (`SPLIT_FAMILY_MEMBERS`, `BUILD_PARQUET_DOMAIN_QUERIES`, `PARSE_DOMAINS`, `BIOMES_FROM_PARQUET`; `domain_results/`, `biome_results/`), and writes `generate_families/update_info.csv` with `update_mgnifams`' keys plus `afdb_computed`, `hmmsearch_z` and `delta_type,new_families`, for the DB build.
+- [#81](https://github.com/EBI-Metagenomics/mgnifams/pull/81) - Default mode writes `generate_families/families.tsv.gz`: one `new` row per family, every release column from `--mgnifams_release` / `--mgnify_proteins_release` (`export_families_tsv.py` without `--previous`).
+- [#80](https://github.com/EBI-Metagenomics/mgnifams/pull/80) - The release's clans: a second `compute_clans` run over the kept families (mgnifam defaults, named by `--mgnifams_release`) publishes `generate_families/clans.tsv.gz` and `clan_edges.tsv.gz`, tab-separated as on the FTP (`FORMAT_CLANS`); logs and summaries under `generate_families/clans/` and `remove_redundancy/`.
+- [#76](https://github.com/EBI-Metagenomics/mgnifams/pull/76) - `bin/slice_protein.py`: the shared `sliceProtein`, with a `start` offset so slices of slices keep protein coordinates.
+- [#77](https://github.com/EBI-Metagenomics/mgnifams/pull/77) - Optional samplesheet column `mgnifam_regions` (a folder of MGnifam region files, `refined_families.tsv` format): `MASK_MGNIFAM_REGIONS` (`bin/mask_mgnifam_regions.py`, 256 hash buckets) cuts every region out of the input FASTA before clustering, keeping whole-protein coordinates; published as `setup_clusters/mgnifams_input.fa`.
+- [#76](https://github.com/EBI-Metagenomics/mgnifams/pull/76) - Default test inputs `assets/data/mgnifams_test_input.fa.gz`, `mgnifams_test_clusters.parquet` and `mgnifams_test_pfam.parquet`, made once from the removed CSV test file.
+
+### `Changed`
+
+- End-to-end nf-tests read local database paths from the config that `MGNIFAMS_TEST_CONFIG` points to (`tests/nextflow.config`), instead of edits to `conf/test*.config`; `samplesheet_update_mgnifams.csv` holds repo-relative paths and its test writes an absolute copy.
+- [#83](https://github.com/EBI-Metagenomics/mgnifams/pull/83) - HH-suite Pfam model hits (`EXPORT_MODEL_PFAMS`, `mgnifam_model_pfams.csv`) keep only hits spanning at least `--query_hmm_length_threshold` (0.8) of the Pfam template HMM, as hmmsearch hits already do ([#69](https://github.com/EBI-Metagenomics/mgnifams/issues/69)).
+- [#81](https://github.com/EBI-Metagenomics/mgnifams/pull/81) - Default-mode hmmsearch `-Z` (Pfam, FunFams) is the cumulative family count, `starting_id - 1` plus this release's families, as `annotate_not_updated` and `update_mgnifams` use the release's whole family count.
+- [#78](https://github.com/EBI-Metagenomics/mgnifams/pull/78) - `mgnifam/updatefamilies` bumped to mgnifam 4.1.0 (no change to `update_families`).
+- [#79](https://github.com/EBI-Metagenomics/mgnifams/pull/79) - nf-core modules and subworkflows updated to nf-core/modules master (2026-11-20): container references only for the modules; `utils_nfschema_plugin` needs nf-schema 3.0.0 (bumped from 2.7.2) and gains `--help`; software versions in `nf_core_pipeline_software_mqc_versions.yml` stay strings (`sed: '4.7'`).
+- [#78](https://github.com/EBI-Metagenomics/mgnifams/pull/78) - `EXTRACT_UNIQUE_CLUSTER_REPS` and `POOL_NONREDUNDANT_FAMILIES` stubs emit one representative and one pooled family, so the default `-stub-run` runs to the end.
+
+### `Removed`
+
+- [#78](https://github.com/EBI-Metagenomics/mgnifams/pull/78) - `COUNT_SEED_MSA_SIZES` and `EXPORT_MGNIFAMS`'s `seed_sizes` input: seed size and HMM length come from mgnifam's metadata; `bin/export_mgnifams.py` reads only mgnifam's header.
+
+### `Fixed`
+
+- Tasks run with `bash -C -e -u -o pipefail`, the nf-core template's `process.shell`: a command that fails before a pipe now fails the task. Before, only the pipe's last command counted, so a killed command could leave a passed task with short output: `CALCULATE_CLUSTER_DISTRIBUTION` published a header-only MultiQC table after an out-of-memory kill. It now counts cluster sizes as a stream (`cut | uniq -c` over the clustering TSV, grouped by representative) instead of holding every representative in memory, and `FILTER_EXPORT_DOMTBL` accepts a domain table with no hits. The shell is not part of the task hash: `-resume` re-runs only these two modules, the s4pred parser below with `EXPORT_MGNIFAMS`, and MultiQC, all of which only feed published files.
+- `PARSE_DOMAINS` re-ran in full on every `-resume` (default mode and `update_mgnifams`): each of the parallel `BUILD_PARQUET_DOMAIN_QUERIES` tasks writes the same `pfam_mapping.tsv`, and `.first()` took whichever task emitted first. Cached tasks emit in no fixed order, so the mapping's work-dir path, and with it every `PARSE_DOMAINS` task hash, changed between runs. The mapping is now taken from the chunk whose id sorts first. Outputs were not affected: the files are identical.
+- `structures/esmfold/scores/`: the CPU rerun of the representatives that failed on the GPU names its chunks from 1, as the GPU chunks, so its score files overwrote GPU chunks 1, 2, … there. They are now published as `cpu_<chunk>_scores.txt`. Only the published copies were affected: `pdb_scores.csv` is built from the work-dir files.
+- `PREDICT_STRUCTURES` merges the GPU and CPU ESMFold outputs with `mix` instead of `concat`. When the GPU channel was empty, `concat` could abort the run at start with `ArrayIndexOutOfBoundsException` (nextflow-io/nextflow#8041).
+- `annotation/reps/s4pred/composition.csv` rows are in file-name order: `parse_s4pred_to_feature_viewer.py` wrote them in `os.listdir` order, which depends on the filesystem, so the same run gave a different file on another machine.
+- Default-mode family IDs no longer change between identical runs: `CHUNK_CLUSTERS` kept the MMseqs2 clustering TSV's row order, which changes from run to run, so mgnifam numbered a chunk's families (and read their members) in a different order each time. `EXTRACT_UNIQUE_CLUSTER_REPS` now writes the representatives sorted, and each chunk is sorted by representative, then member with the representative first. `mgnifam_model_pfams.csv` rows are now in family-file order too. The default nf-test now snapshots the families, MSAs, HMMs, domain and biome results.
+- `EXPORT_MODEL_PFAMS` (`mgnifam_model_pfams.csv`): a `template_hmm` with a template length of 1,000 or more was cut (`1180-1269(1271`, `4-51 (1271`) by a fixed-column read of the `.hhr` summary since pipeline 2.0.0, and the template-coverage filter of [#83](https://github.com/EBI-Metagenomics/mgnifams/pull/83) failed on it. The columns are now read as tokens; `template_hmm` is `start-end (length)` in every row.
+
+### `Dependencies`
+
+| Tool      | Previous version | New version |
+| --------- | ---------------- | ----------- |
+| mgnifam   | 4.0.0            | 4.1.0       |
+| nf-schema | 2.7.2            | 3.0.0       |
+| pyhmmer   | 0.11.1           |             |
+| pyfamsa   | 0.6.0            |             |
+| pytrimal  | 0.8.2            |             |
+
 ## v3.1.0 - [2026/11/18]
 
 ### `Added`

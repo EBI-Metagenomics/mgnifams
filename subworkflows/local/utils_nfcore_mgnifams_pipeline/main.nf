@@ -13,7 +13,6 @@ include { paramsSummaryMap          } from 'plugin/nf-schema'
 include { samplesheetToList         } from 'plugin/nf-schema'
 include { completionEmail           } from '../../nf-core/utils_nfcore_pipeline'
 include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
-include { imNotification            } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NFCORE_PIPELINE     } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NEXTFLOW_PIPELINE   } from '../../nf-core/utils_nextflow_pipeline'
 
@@ -53,7 +52,14 @@ workflow PIPELINE_INITIALISATION {
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
         validate_params,
-        null
+        null,
+        params.help,
+        false, // help_full
+        false, // show_hidden
+        '',    // before_text
+        '',    // after_text
+        "nextflow run ${workflow.manifest.name} -profile <singularity/slurm/...> --input samplesheet.csv --outdir <OUTDIR>",
+        null   // cli_typecast: nf-schema default
     )
 
     //
@@ -71,6 +77,15 @@ workflow PIPELINE_INITIALISATION {
     if (params.mode == "run_mgnifams_pipeline" && !params.hhdb_path) {
         error("run_mgnifams_pipeline: --hhdb_path is required")
     }
+    // mgnifam compute_clans takes at most six decimal places; reject here, not after generation
+    if (params.mode == "run_mgnifams_pipeline") {
+        def too_precise = ['redundant_score_threshold', 'redundant_residue_threshold'].findAll { name ->
+            new BigDecimal(params[name].toString()).stripTrailingZeros().scale() > 6
+        }
+        if (too_precise) {
+            error("run_mgnifams_pipeline: --${too_precise.join(', --')} must have at most six decimal places")
+        }
+    }
     // Only the modes that search Pfam, FunFam and Foldseek need their databases
     if (params.mode in ["run_mgnifams_pipeline", "update_mgnifams", "annotate_not_updated"]) {
         def missing = ["pfam_path", "funfams_path", "foldseek_db_path"].findAll { name -> !params[name] }
@@ -78,8 +93,8 @@ workflow PIPELINE_INITIALISATION {
             error("${params.mode}: --${missing.join(', --')} required")
         }
     }
-    if (params.mode in ["update_mgnifams", "post_update_mgnifams_update_db", "annotate_not_updated", "rebuild_biomes"]) {
-        // All collected outputs and the delta DB are per run
+    if (params.mode in ["run_mgnifams_pipeline", "update_mgnifams", "post_update_mgnifams_update_db", "annotate_not_updated", "rebuild_biomes"]) {
+        // All collected outputs and the delta DB are per run (default mode: one clusters and one Pfam parquet for the lookups)
         if (samplesheet_rows.size() != 1) {
             error("${params.mode}: the samplesheet must have exactly one row, found ${samplesheet_rows.size()}")
         }
@@ -110,26 +125,32 @@ workflow PIPELINE_INITIALISATION {
 
     if (params.mode == "run_mgnifams_pipeline") {
         ch_samplesheet = ch_samplesheet
-            .map { sample, protein_input, _results_folder, _existing_db, _schema, _mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, _families, _reps, _structures, _refined_families, _biome_results ->
-                [ sample, file(protein_input, checkIfExists: true) ]
+            .map { sample, protein_input, _results_folder, _existing_db, _schema, _mgnprotein_db_config, sequences, clusters, pfam, _hmms, _families, _reps, _structures, _refined_families, _biome_results, mgnifam_regions ->
+                if (!protein_input == !sequences) {
+                    error("run_mgnifams_pipeline: samplesheet row '${sample.id}' needs exactly one of protein_input (a sliced FASTA) and mgnify_proteins_sequences (Pfam slicing)")
+                }
+                if (!clusters || !pfam) {
+                    error("run_mgnifams_pipeline: samplesheet row '${sample.id}' needs mgnify_proteins_clusters and mgnify_proteins_pfam (members' biomes and domain architectures)")
+                }
+                [ sample, protein_input ? file(protein_input) : [], sequences ? file(sequences) : [], file(clusters), file(pfam), mgnifam_regions ? file(mgnifam_regions) : [] ]
             }
     }
     else if (params.mode == "init_mgnifams_db") {
         ch_samplesheet = ch_samplesheet
-            .map { sample, _protein_input, results_folder, _existing_db, schema, _mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, _families, _reps, _structures, _refined_families, _biome_results ->
+            .map { sample, _protein_input, results_folder, _existing_db, schema, _mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, _families, _reps, _structures, _refined_families, _biome_results, _mgnifam_regions ->
                 [ sample, schema, results_folder ]
             }
     }
     else if (params.mode == "update_mgnifams_db") {
         ch_samplesheet = ch_samplesheet
-            .map { sample, _protein_input, results_folder, existing_db, _schema, mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, _families, _reps, _structures, _refined_families, _biome_results ->
+            .map { sample, _protein_input, results_folder, existing_db, _schema, mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, _families, _reps, _structures, _refined_families, _biome_results, _mgnifam_regions ->
                 // Not checked by the schema: update_mgnifams ignores the column
                 [ sample, results_folder, existing_db, file(mgnprotein_db_config, checkIfExists: true) ]
             }
     }
     else if (params.mode == "update_mgnifams") {
         ch_samplesheet = ch_samplesheet
-            .map { sample, _protein_input, _results_folder, _existing_db, _schema, mgnprotein_db_config, sequences, clusters, pfam, hmms, families, _reps, _structures, _refined_families, _biome_results ->
+            .map { sample, _protein_input, _results_folder, _existing_db, _schema, mgnprotein_db_config, sequences, clusters, pfam, hmms, families, _reps, _structures, _refined_families, _biome_results, _mgnifam_regions ->
                 if (!sequences || !clusters || !pfam || !hmms || !families) {
                     error("update_mgnifams: samplesheet row '${sample.id}' needs mgnify_proteins_sequences, mgnify_proteins_clusters, mgnify_proteins_pfam, mgnifams_hmms and mgnifams_families")
                 }
@@ -145,7 +166,7 @@ workflow PIPELINE_INITIALISATION {
             error("annotate_not_updated: the AlphaFoldDB Foldseek search runs only under a slurm profile; without it the merge would drop the families' AlphaFoldDB hits")
         }
         ch_samplesheet = ch_samplesheet
-            .map { sample, _protein_input, _results_folder, _existing_db, _schema, _mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, families, reps, structures, _refined_families, _biome_results ->
+            .map { sample, _protein_input, _results_folder, _existing_db, _schema, _mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, families, reps, structures, _refined_families, _biome_results, _mgnifam_regions ->
                 if (!families || !reps || !structures) {
                     error("annotate_not_updated: samplesheet row '${sample.id}' needs mgnifams_families, reps_fasta and structures")
                 }
@@ -158,7 +179,7 @@ workflow PIPELINE_INITIALISATION {
             error("rebuild_biomes: --outdir ${params.outdir} is an update_mgnifams outdir; use a separate outdir")
         }
         ch_samplesheet = ch_samplesheet
-            .map { sample, _protein_input, _results_folder, _existing_db, _schema, _mgnprotein_db_config, _sequences, clusters, _pfam, _hmms, _families, _reps, _structures, refined_families, _biome_results ->
+            .map { sample, _protein_input, _results_folder, _existing_db, _schema, _mgnprotein_db_config, _sequences, clusters, _pfam, _hmms, _families, _reps, _structures, refined_families, _biome_results, _mgnifam_regions ->
                 if (!refined_families || !clusters) {
                     error("rebuild_biomes: samplesheet row '${sample.id}' needs refined_families and mgnify_proteins_clusters")
                 }
@@ -167,7 +188,7 @@ workflow PIPELINE_INITIALISATION {
     }
     else if (params.mode == "post_update_mgnifams_update_db") {
         ch_samplesheet = ch_samplesheet
-            .map { sample, _protein_input, results_folder, _existing_db, _schema, _mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, _families, _reps, _structures, _refined_families, biome_results ->
+            .map { sample, _protein_input, results_folder, _existing_db, _schema, _mgnprotein_db_config, _sequences, _clusters, _pfam, _hmms, _families, _reps, _structures, _refined_families, biome_results, _mgnifam_regions ->
                 if (!results_folder) {
                     error("post_update_mgnifams_update_db: samplesheet row '${sample.id}' needs results_folder (an update_mgnifams outdir)")
                 }
@@ -201,11 +222,10 @@ workflow PIPELINE_COMPLETION {
     plaintext_email // boolean: Send plain-text email instead of HTML
     outdir          //    path: Path to output directory where results will be published
     monochrome_logs // boolean: Disable ANSI colour codes in log output
-    hook_url        //  string: hook URL for notifications
     multiqc_report  //    value: List of MultiQC report paths
 
     main:
-    summary_params = paramsSummaryMap(workflow, parameters_schema: "nextflow_schema.json")
+    summary_params = paramsSummaryMap(parameters_schema: "nextflow_schema.json")
     def multiqc_reports = multiqc_report
 
     //
@@ -225,9 +245,6 @@ workflow PIPELINE_COMPLETION {
         }
 
         completionSummary(monochrome_logs)
-        if (hook_url) {
-            imNotification(summary_params, hook_url)
-        }
     }
 
     workflow.onError {
@@ -247,6 +264,11 @@ workflow PIPELINE_COMPLETION {
 //
 // Query-result files in batches of n, named <meta.id>_batch_<index> (PARSE_DOMAINS / PARSE_BIOMES inputs)
 //
+// ANNOTATE_STRUCTURES searches AlphaFoldDB only under a slurm profile (not test); the info files record the same rule
+def afdbComputed() {
+    return workflow.profile.contains("slurm") && !workflow.profile.contains("test")
+}
+
 def batchQueryResults(meta, files, n) {
     return [files].flatten().collate( n ).withIndex().collect { flist, index -> [ [id: "${meta.id}_batch_${index}"], flist ] }
 }

@@ -1,5 +1,8 @@
-include { GENERATE_FAMILIES                     } from '../../../modules/local/generate_families/main'
+include { HMMER_ESLSFETCHINDEX                  } from '../../../modules/nf-core/hmmer/eslsfetchindex/main'
+include { MGNIFAM_GENERATEFAMILIES              } from '../../../modules/nf-core/mgnifam/generatefamilies/main'
 include { REMOVE_REDUNDANCY                     } from '../../../subworkflows/local/remove_redundancy'
+include { MGNIFAM_COMPUTECLANS                  } from '../../../modules/nf-core/mgnifam/computeclans/main'
+include { FORMAT_CLANS                          } from '../../../modules/local/format_clans/main'
 include { HHSUITE_REFORMAT as REFORMAT_SEED_MSA } from '../../../modules/nf-core/hhsuite/reformat/main'
 include { HHSUITE_REFORMAT as REFORMAT_FULL_MSA } from '../../../modules/nf-core/hhsuite/reformat/main'
 include { PRESENT_DISCARDED_FAMILIES            } from '../../../modules/local/present_discarded_families/main'
@@ -7,92 +10,42 @@ include { PRESENT_FAMILY_METADATA               } from '../../../modules/local/p
 
 workflow GENERATE_NONREDUNDANT_FAMILIES {
     take:
-    cluster_chunks
-    mgnifams_fa
-    mgnifams_discard_min_rep_length
-    mgnifams_discard_max_rep_length
-    mgnifams_discard_min_starting_membership
-    mgnifams_max_seq_identity
-    mgnifams_max_seed_seqs
-    mgnifams_max_gap_occupancy
-    mgnifams_recruit_evalue_cutoff
-    mgnifams_recruit_hit_length_percentage
-    outdir
-    redundant_length_threshold
+    cluster_chunks // channel: [ meta, clusters_chunk.tsv ]; the mgnifams_* generation params reach mgnifam via ext.args
+    mgnifams_fa    // channel: [ meta, mgnifams_input.fa ] (plain: the SSI index needs an uncompressed file)
     redundant_score_threshold
-    similarity_score_threshold
+    redundant_residue_threshold
     starting_id
 
     main:
     ch_versions = channel.empty()
 
-    ch_families = GENERATE_FAMILIES( cluster_chunks, mgnifams_fa.first(), \
-        mgnifams_discard_min_rep_length, mgnifams_discard_max_rep_length, mgnifams_discard_min_starting_membership, \
-        mgnifams_max_seq_identity, mgnifams_max_seed_seqs, mgnifams_max_gap_occupancy, \
-        mgnifams_recruit_evalue_cutoff, mgnifams_recruit_hit_length_percentage )
-    ch_versions = ch_versions.mix( GENERATE_FAMILIES.out.versions )
+    // One index of the input FASTA, shared by every chunk
+    HMMER_ESLSFETCHINDEX( mgnifams_fa )
+    ch_generate_input = cluster_chunks
+        .combine( mgnifams_fa.join( HMMER_ESLSFETCHINDEX.out.ssi ).map { _meta, fa, ssi -> [ fa, ssi ] } )
+    ch_families = MGNIFAM_GENERATEFAMILIES( ch_generate_input )
 
-    ch_hmm = ch_families.hmm
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"pre_redundant"], file ] }
+    ch_hmm         = collectedAs( ch_families.hmm       , 'pre_redundant' )
+    ch_reps_fasta  = collectedAs( ch_families.reps_fasta, 'reps_fasta' )
+    ch_metadata    = collectedAs( ch_families.csv       , 'metadata' )
+    ch_seed_msa_sto = collectedAs( ch_families.seed_msa , 'seed_msa_sto' )
+    ch_full_msa_sto = collectedAs( ch_families.full_msa , 'full_msa_sto' )
+    ch_rf          = collectedAs( ch_families.rf        , 'rf' )
+    ch_tsv         = collectedAs( ch_families.tsv       , 'tsv' )
+    ch_discarded   = collectedAs( ch_families.discarded , 'discarded' )
+    ch_successful  = collectedAs( ch_families.successful, 'successful' )
+    ch_converged   = collectedAs( ch_families.converged , 'converged' )
+    ch_logs        = collectedAs( ch_families.log       , 'logs' )
 
-    ch_reps_fasta = ch_families.fasta
-        .map { _meta, files -> files }
-        .collect()
-        .map{ file -> [[id: 'reps_fasta'], file] }
-
-    ch_metadata = ch_families.metadata
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"metadata"], file ] }
-
-    ch_seed_msa_sto = ch_families.seed_msa_sto
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"seed_msa_sto"], file ] }
-
-    ch_full_msa_sto = ch_families.full_msa_sto
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"full_msa_sto"], file ] }
-
-    ch_rf = ch_families.rf
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"rf"], file ] }
-
-    ch_tsv = ch_families.tsv
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"tsv"], file ] }
-
-    ch_discarded = ch_families.discarded
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"discarded"], file ] }
-
-    ch_successful = ch_families.successful
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"successful"], file ] }
-
-    ch_converged = ch_families.converged
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"converged"], file ] }
-
-    ch_logs = ch_families.logs
-        .map { _meta, files -> files }
-        .collect()
-        .map { file -> [ [id:"logs"], file ] }
-
-    REMOVE_REDUNDANCY( ch_reps_fasta, outdir, ch_hmm, ch_metadata, \
+    REMOVE_REDUNDANCY( mgnifams_fa, ch_reps_fasta, ch_hmm, ch_metadata, \
         ch_seed_msa_sto, ch_full_msa_sto, ch_rf, ch_tsv, \
-        redundant_length_threshold, redundant_score_threshold, \
-        similarity_score_threshold, ch_discarded, ch_successful, \
-        ch_converged, ch_logs, starting_id )
+        redundant_score_threshold, redundant_residue_threshold, \
+        ch_discarded, ch_successful, ch_converged, ch_logs, starting_id )
     ch_versions = ch_versions.mix( REMOVE_REDUNDANCY.out.versions )
+
+    // The release's clans, over the kept families under their pooled ids
+    MGNIFAM_COMPUTECLANS( REMOVE_REDUNDANCY.out.tsv.combine( mgnifams_fa.map { _meta, fa -> fa } ) )
+    FORMAT_CLANS( MGNIFAM_COMPUTECLANS.out.clans.join( MGNIFAM_COMPUTECLANS.out.clan_edges ) )
 
     ch_input_for_reformat_seed = REMOVE_REDUNDANCY.out.seed_msa_sto
         .transpose()
@@ -129,5 +82,12 @@ workflow GENERATE_NONREDUNDANT_FAMILIES {
     full_msa         = REFORMAT_FULL_MSA.out.msa
     discarded_mqc    = PRESENT_DISCARDED_FAMILIES.out.mqc
     metadata_mqc     = PRESENT_FAMILY_METADATA.out.mqc
-    similarity_mqc   = REMOVE_REDUNDANCY.out.similarity_mqc
+    clans            = FORMAT_CLANS.out.clans
+    clan_edges       = FORMAT_CLANS.out.clan_edges
+}
+
+// All per-chunk files of one MGNIFAM_GENERATEFAMILIES output, as one [ [id: id], files ] item.
+// Sorted by name: collect() keeps task-completion order, which would change the task hash and break -resume.
+def collectedAs(ch, id) {
+    return ch.map { _meta, files -> files }.collect(sort: { a, b -> a.name <=> b.name }).map { files -> [ [id: id], files ] }
 }

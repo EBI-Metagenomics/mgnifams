@@ -6,7 +6,7 @@ Guidance for coding agents (Claude Code, Codex and others) working in this repos
 
 MGnifams is a Nextflow (DSL2) pipeline that converts metagenomics-derived amino acid sequences into protein families. It follows nf-core standards and is deployed at EMBL-EBI for the MGnify platform.
 
-`dev` is at `3.1.0`, the release candidate; after the tag it goes to `3.2.0dev`. An update run that builds a release runs on a release version, not a `dev` one: `workflow.manifest.version` is written into `update_info.csv` and from there into `release_history.pipeline_version`. `CHANGELOG.md` entries link their PR, newest first, with same-PR points of one category grouped as a sub-list; tool version changes go in the `Dependencies` table.
+`dev` is at `3.2.0dev`; before a release it is bumped to the release version. An update run that builds a release runs on a release version, not a `dev` one: `workflow.manifest.version` is written into `update_info.csv` and from there into `release_history.pipeline_version`. `CHANGELOG.md` entries link their PR, newest first, with same-PR points of one category grouped as a sub-list; tool version changes go in the `Dependencies` table.
 
 ## Running the Pipeline
 
@@ -36,8 +36,10 @@ nextflow run . -profile test_post_update_mgnifams_update_db,singularity
 ## Testing
 
 ```bash
-# End-to-end nf-test
-nf-test test tests/default.nf.test --profile +singularity,test
+# End-to-end nf-test (local database paths: see below)
+export MGNIFAMS_TEST_CONFIG=/abs/path/to/local_test.config
+nf-test test --profile +singularity                       # every test
+nf-test test tests/default.nf.test --profile +singularity
 nf-test test tests/update_mgnifams.nf.test --profile +singularity
 nf-test test tests/post_update_mgnifams_update_db.nf.test --profile +singularity
 nf-test test tests/rebuild_biomes.nf.test --profile +singularity
@@ -47,10 +49,10 @@ nf-test test modules/local/<module> --profile +singularity
 python3 bin/test_<script>.py
 ```
 
-`tests/update_mgnifams.nf.test` has a self-contained `-stub` variant. nf-test cannot load `../conf/local.config`, so for its real test (as for `tests/default.nf.test`) add the database paths to `conf/test_update_mgnifams.config` locally, without committing them.
+`tests/update_mgnifams.nf.test` has a self-contained `-stub` variant. The real tests of `default`, `update_mgnifams` and `annotate_not_updated` need local databases: `tests/nextflow.config` includes the config that `MGNIFAMS_TEST_CONFIG` points to (an absolute path, a plain `params {}` block, kept outside the repo), so no `conf/test*.config` or samplesheet is edited. Unset, the tests get none.
 The real pipeline tests run ESMFold, which needs most of a 30 GB machine on CPU.
 
-The test profile requires paths to external databases set in your local config:
+The local test config sets (plus `skip_deeptmhmm = true` where the DeepTMHMM image cannot be pulled):
 
 - `esmfold_db`, `esmfold_params_path` — ESMFold model weights
 - `pfam_path` — Pfam-A HMM database (gzipped)
@@ -66,9 +68,9 @@ Seven modes controlled by `--mode` parameter:
 
 Five sequential subworkflows:
 
-1. **SETUP_CLUSTERS** (`subworkflows/local/setup_clusters/`) — Extract unannotated sequences from MGnify CSV (or use FASTA directly via `--fasta_input_mode`), filter by length, quality check with seqkit, cluster with mmseqs linclust, distribute into chunks.
+1. **SETUP_CLUSTERS** (`subworkflows/local/setup_clusters/`) — Input: a sliced FASTA (`protein_input`) or the Pfam-free slices of the MGnify sequences parquet (`EXTRACT_UNANNOTATED_PARQUET_SLICES`), filter by length, quality check with seqkit, cluster with mmseqs linclust, distribute into chunks.
 
-2. **GENERATE_NONREDUNDANT_FAMILIES** (`subworkflows/local/generate_nonredundant_families/`) — Core algorithm in `bin/generate_families.py` (to be replaced by nf-core `mgnifam/generatefamilies` 4.0.0, [#68](https://github.com/EBI-Metagenomics/mgnifams/issues/68)). Iteratively builds families: seed MSA (pyfamsa) → HMM (pyhmmer) → recruit sequences → align (pyhmmer/hmmalign) → trim (pytrimal), repeated up to 3 times. Redundancy removed via `subworkflows/local/remove_redundancy/` using `bin/identify_redundant_fams.py`.
+2. **GENERATE_NONREDUNDANT_FAMILIES** (`subworkflows/local/generate_nonredundant_families/`) — One nf-core `mgnifam/generatefamilies` (mgnifam 4.1.0, [#68](https://github.com/EBI-Metagenomics/mgnifams/issues/68)) task per cluster chunk, reading the input FASTA through one `HMMER_ESLSFETCHINDEX` index. Iteratively builds families: seed MSA (pyfamsa) → HMM (pyhmmer) → recruit sequences → align (pyhmmer/hmmalign) → trim (pytrimal), repeated up to 3 times. Redundancy removed via `subworkflows/local/remove_redundancy/` using `bin/identify_redundant_fams.py`.
 
 3. **PREDICT_STRUCTURES** (`subworkflows/local/predict_structures/`) — ESMFold protein structure prediction with GPU support. CUDA OOM failures are caught and re-run on CPU (`bin/extract_cuda_failed.py`). The CPU re-run (`RUN_ESMFOLD_CPU`) is an alias of `RUN_ESMFOLD`, so it carries the static `process_gpu` label; `conf/base.config` clears its `accelerator` (a config `withName` cannot remove a label). Site configs must therefore request GPUs from `task.accelerator` (`clusterOptions = { task.accelerator ? '--gres=gpu:1' : '' }`), because the Nextflow SLURM executor ignores `accelerator` itself. Outputs PDB/CIF files with pLDDT and pTM scores.
 
@@ -135,7 +137,7 @@ fixture `tests/fixtures/update_results` (no external DBs, cheap).
 ## Key Configuration
 
 - **`nextflow.config`** — Main config with 80+ parameters, profiles (docker/singularity/conda/slurm/gpu/test), and the nf-schema 2.7.2 plugin
-- **`conf/base.config`** — Resource tiers: single (1 CPU/6GB/4h), low, medium, high, plus custom GENERATE_FAMILIES (4 CPU, 1400 GB/72 h × attempt, 3 retries)
+- **`conf/base.config`** — Resource tiers: single (1 CPU/6GB/4h), low, medium, high, plus custom MGNIFAM_GENERATEFAMILIES (4 CPU, 64 GB/72 h × attempt, 3 retries)
 - **`conf/modules.config`** — Per-process resource overrides and tool parameters
 - **`nextflow_schema.json`** — Full parameter validation schema
 - **`assets/schema_input.json`** — Samplesheet validation
@@ -166,6 +168,14 @@ committed. `update_mgnifams` writes the release's `families.tsv.gz` (`EXPORT_FAM
 does not yet; 1.0's was a one-off export from the prod DB. Generate it there (all `new`, `first_release` = `model_release` =
 `members_release`) when that workflow switches to `mgnifam/generatefamilies`.
 
+## Pipeline releases
+
+1. On `dev`, bump every version string from `X.Y.Zdev` to `X.Y.Z` (`grep -rn "X.Y.Zdev"` lists them): `manifest.version` in `nextflow.config`, the CHANGELOG heading (`## vX.Y.Z - [YYYY/MM/DD]`), `"ebi-metagenomics/mgnifams"` in every `tests/*.nf.test.snap`, `pipeline_version` in `tests/fixtures/annotate_results/update_families/update_info.csv` and the snapshots that carry it (`annotate_not_updated`, `post_update_mgnifams_update_db`), and the `dev` line in this file. The snapshot lines of the tests that need the external databases (`default`, `update_mgnifams`, `annotate_not_updated`) can be edited by hand; rerun the others (`rebuild_biomes`, `post_update_mgnifams_update_db`) without `--update-snapshot` to check the edits.
+2. `nf-core pipelines lint` (`HOME=$(mktemp -d) nf-core pipelines lint --dir .`: a global `init.defaultBranch` otherwise breaks `files_unchanged`): the only new warning is `manifest.version should end in dev`.
+3. PR `dev` → `main` titled `vX.Y release`, its body the CHANGELOG section; a maintainer merges it.
+4. Tag and GitHub release on the merge commit: `gh release create X.Y.Z --target $(git rev-parse origin/main) --title vX.Y.Z --notes-file <the CHANGELOG section> --latest`. Tags have no `v`; `--target` needs the full SHA (a short one fails with `Release.target_commitish is invalid`).
+5. Fast-forward `dev` to `main` and bump it to the next `X.Y.Zdev` the same way, with an empty CHANGELOG section (`### Added`, `### Changed`).
+
 ## Linting & hooks
 
 - `prek install` once, then `prek run --all-files` (config: `.pre-commit-config.yaml`): ruff check/format for `bin/`,
@@ -178,7 +188,7 @@ does not yet; 1.0's was a one-off export from the prod DB. Generate it there (al
 
 ## Code Layout
 
-- **`bin/`** — Python helper scripts called by Nextflow processes. `generate_families.py` is the core algorithm (~26KB).
+- **`bin/`** — Python helper scripts called by Nextflow processes; family generation itself is the `mgnifam` package.
 - **`bin/test_*.py`** — Assert-based self-checks of the scripts next to them (`python3 bin/test_<name>.py`)
 - **`modules/local/`** — Custom Nextflow process definitions
 - **`assets/sql/`** — DB schema (`db_schema.sqlite`, SQL text), `finalize_db.sql`, and out-of-pipeline SQL for production DBs: schema migration, update-delta merge
