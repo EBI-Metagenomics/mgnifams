@@ -385,89 +385,72 @@ GitHub repository: https://github.com/EBI-Metagenomics/mgnifams-site
 
 ## Final steps
 
-Manually execute the next steps to finalise setting up the MGnifams website.
+Manually execute the next steps to put a release live on the MGnifams website. The site reads one SQLite file, `mgnifams.sqlite3`, from an NFS folder mounted read-only in its Kubernetes pod.
+
+### Preparing the database
+
+Run the merges and loads of the [update_mgnifams workflow](#update_mgnifams-workflow) on a copy of the served database, never on the served file. Then compact the copy into a new file with 64 KiB pages (fewer page reads for the site's queries), and check it. Run it as a cluster job: the 1.1 build (copy, merges, loads, `VACUUM INTO`) peaked at about 32 GB of memory, so ask for 64 GB.
+
+```bash
+db=/path/to/copy/mgnifams.sqlite3
+new=/path/to/mgnifams_X.Y.sqlite3
+sqlite3 -bail "$db" "PRAGMA page_size = 65536; VACUUM INTO '$new';"
+sqlite3 -bail "$new" "ANALYZE; PRAGMA quick_check; PRAGMA foreign_key_check; PRAGMA journal_mode;"
+md5sum "$new"
+```
+
+`quick_check` must print `ok`, `foreign_key_check` nothing, and `journal_mode` `delete` (WAL is unsafe on the NFSv3 mount).
 
 ### Testing sqlite locally
 
-Move the `mgnifams.sqlite3` database to the `mgnifams_site/dbs` folder in the mgnifams-site repo.
+Copy the new file to `mgnifams_site/dbs/mgnifams.sqlite3` in the [mgnifams-site](https://github.com/EBI-Metagenomics/mgnifams-site) repo and follow its README "Dev setup". The site opens the file read-only; set `DJANGO_DB_READONLY=False` only to run `migrate` on a local file.
 
-```
-export DJANGO_SECRET_KEY="**************"
-python manage.py collectstatic --noinput
-python manage.py migrate --fake
-python manage.py runserver 0.0.0.0:8000
-```
+### Putting the database live
+
+The served folder is `/path/to/metagenomics/mgnifams/dbs`, writable from the datamover partition.
+
+1. Copy the new file there under its own name, not over `mgnifams.sqlite3`: the running pod would read a half-written file. Run the copy as a job, so a dropped shell does not stop it (resubmit the same command to resume), and check the md5 on arrival:
+
+   ```bash
+   DBS=/path/to/metagenomics/mgnifams/dbs
+   sbatch -p datamover -t 24:00:00 --mem=2G -o db_xfer_%j.log --wrap "rsync -ah --partial --inplace /path/to/mgnifams_X.Y.sqlite3 $DBS/mgnifams_X.Y.sqlite3 && echo '<md5>  $DBS/mgnifams_X.Y.sqlite3' | md5sum -c"
+   ```
+
+2. Swap by rename in that folder, keeping the previous file as the rollback:
+
+   ```bash
+   cd "$DBS" && mv mgnifams.sqlite3 mgnifams_<previous>.sqlite3 && mv mgnifams_X.Y.sqlite3 mgnifams.sqlite3
+   ```
+
+   To roll back, rename the other way.
+
+3. No restart is needed: the site opens the file read-only and `immutable` on each request, so the next request reads the new file. Never modify the served file in place.
 
 ### Hosting with k8s
 
-Move the sqlite database to `path/to/metagenomics/mgnifams/dbs` while on the datamover queue.
-slurm:
-
-```
-salloc -t 3:30:00 --mem=8G -p datamover
-```
-
-Then, from the deployment folder of the website repository: https://github.com/EBI-Metagenomics/mgnifams-site
-
-k8s:
-
-```
-kubectl apply -f ebi-wp-k8s-hl.yaml
-```
-
-or restart:
-
-```
-kubectl rollout restart deployment mgnifams-site
-```
-
-Make sure the `kubeconfig.yaml` at the home directory shows the correct namespace: `mgnifams-hl-exp`
+The site runs as the Deployment `mgnifams-site` (1 replica) in the namespace `mgnifams-hl-exp`; the spec is `deployment/ebi-wp-k8s-hl.yaml` in the site repo. The pod mounts the database folder at `/app/dbs`. Pass the team kubeconfig and the namespace on every command.
 
 #### If site changes
 
-From within the main mgnifams-site repository:
-Update Docker image
+A push to the site's `main` that passes CI triggers its GitHub workflow `build-and-push-gitlab.yml`, which builds the image and pushes it to the EBI GitLab registry, `dockerhub.ebi.ac.uk/microbiome-informatics/mgnifams-site-container` (tags `latest`, `ebi-wp-k8s-hl` and the commit SHA). The Deployment pulls `ebi-wp-k8s-hl` on every start (`imagePullPolicy: Always`) with the pull secret `ebi-gitlab-pull-secret`, a read-only GitLab deploy token. After the workflow has finished, restart:
 
-```
-sudo systemctl start docker
-sudo docker build -t quay.io/microbiome-informatics/mgnifams_site:ebi-wp-k8s-hl .
-```
-
-Push to quay.io
-
-```
-sudo docker login quay.io
-sudo docker push quay.io/microbiome-informatics/mgnifams_site:ebi-wp-k8s-hl
+```bash
+kubectl --kubeconfig /path/to/kubeconfig.conf rollout restart deployment mgnifams-site -n mgnifams-hl-exp
+kubectl --kubeconfig /path/to/kubeconfig.conf rollout status deployment mgnifams-site -n mgnifams-hl-exp --timeout=5m
 ```
 
-#### If the sqlite database was created on a local machine
+If the rollout hangs, look at the new pod; `ErrImagePull` or `ImagePullBackOff` means the registry or the pull secret failed. The old pod keeps serving meanwhile, and `rollout undo` goes back to it:
 
-Move sqlite database from local machine to `path/to/metagenomics/mgnifams/dbs`
-slurm:
-
-```
-salloc -t 3:30:00 --mem=8G -p datamover
-```
-
-```
-wormhole send mgnifams_site/dbs/mgnifams.sqlite3
+```bash
+kubectl --kubeconfig /path/to/kubeconfig.conf get pods -n mgnifams-hl-exp
+kubectl --kubeconfig /path/to/kubeconfig.conf describe pod <pod-name> -n mgnifams-hl-exp
+kubectl --kubeconfig /path/to/kubeconfig.conf rollout undo deployment mgnifams-site -n mgnifams-hl-exp
 ```
 
-This needs to be added to `~/.zshrc`:
+After a change to the spec, apply it from the site repo:
 
-```
-MIT_BASERC="path/to/team_environments/codon/baserc.sh"
-
-if [ -f $MIT_BASERC ]; then
-  . $MIT_BASERC
-fi
-mitload miniconda; conda activate wormhole
-```
-
-```
-wormhole receive code_id
-
-chmod 775 mgnifams.sqlite3
+```bash
+kubectl --kubeconfig /path/to/kubeconfig.conf apply -f deployment/ebi-wp-k8s-hl.yaml -n mgnifams-hl-exp
 ```
 
 ## External usage
