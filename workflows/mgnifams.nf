@@ -116,9 +116,10 @@ workflow MGNIFAMS {
     )
     ch_versions = ch_versions.mix( BUILD_PARQUET_DOMAIN_QUERIES.out.versions )
 
+    // every chunk writes the same pfam_mapping.tsv: pick one by id, not .first(), so -resume keeps PARSE_DOMAINS cached
     PARSE_DOMAINS(
         BUILD_PARQUET_DOMAIN_QUERIES.out.res.flatMap { meta, files -> batchQueryResults( meta, files, query_result_chunks ) },
-        BUILD_PARQUET_DOMAIN_QUERIES.out.pfam_mapping.first(),
+        BUILD_PARQUET_DOMAIN_QUERIES.out.pfam_mapping.toSortedList { a, b -> a[0].id <=> b[0].id }.map { list -> list[0] },
         GENERATE_NONREDUNDANT_FAMILIES.out.tsv.first()
     )
     ch_versions = ch_versions.mix( PARSE_DOMAINS.out.versions )

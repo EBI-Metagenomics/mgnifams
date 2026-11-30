@@ -171,7 +171,8 @@ workflow UPDATE_MGNIFAMS {
 
     ch_domain_batches = BUILD_PARQUET_DOMAIN_QUERIES.out.res
         .flatMap { meta, files -> batchQueryResults( meta, files, query_result_chunks ) }
-    PARSE_DOMAINS( ch_domain_batches, BUILD_PARQUET_DOMAIN_QUERIES.out.pfam_mapping.first(), UPDATE_FAMILIES.out.refined_families.first() )
+    // every chunk writes the same pfam_mapping.tsv: pick one by id, not .first(), so -resume keeps PARSE_DOMAINS cached
+    PARSE_DOMAINS( ch_domain_batches, BUILD_PARQUET_DOMAIN_QUERIES.out.pfam_mapping.toSortedList { a, b -> a[0].id <=> b[0].id }.map { list -> list[0] }, UPDATE_FAMILIES.out.refined_families.first() )
     ch_versions = ch_versions.mix( PARSE_DOMAINS.out.versions )
 
     //
